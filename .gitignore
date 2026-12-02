@@ -1,0 +1,23 @@
+# 构建产物
+build/
+*.app
+
+# macOS
+.DS_Store
+
+# Xcode
+*.xcodeproj/xcuserdata/
+*.xcworkspace/xcuserdata/
+xcuserdata/
+DerivedData/
+
+# 词典构建的中间产物（由 tools/fetch_dictionary.sh 下载生成）
+Resources/ecdict.csv
+Resources/*.sqlite
+
+# Python
+__pycache__/
+*.pyc
+
+# 原始截图（README 使用的是 docs/ 下压缩版）
+Previews/
