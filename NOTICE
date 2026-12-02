@@ -1,0 +1,20 @@
+划译 GlanceTranslate
+Copyright (c) 2026 xahzattii-byte
+
+本项目使用 MIT 协议开源，完整文本见 LICENSE 文件。
+
+第三方组件与数据
+----------------
+
+1. ECDICT —— 随包的离线词库 Resources/local_dict.json 由 ECDICT 派生
+   https://github.com/skywind3000/ECDICT
+   版权与许可：MIT（原始声明见 Resources/LICENSE.ECDICT）
+
+   抽取脚本：tools/build_local_dict.py
+   词库内容：55,000 条常用 / 考试词汇 + 29,757 条词形还原映射
+
+2. 在线服务（用户主动调用时才联网，代码仓库不包含任何密钥）
+   - 有道翻译 / 有道词典开放接口：整句翻译、单词音标与例句
+   - MyMemory：整句翻译备用服务
+   - Free Dictionary API：单词音标备用服务
+   - Apple AVSpeechSynthesizer：系统内置离线语音朗读
