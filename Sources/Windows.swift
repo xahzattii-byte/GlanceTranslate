@@ -5,8 +5,10 @@ import QuartzCore
 final class FloatingPanel: NSPanel {
     /// Transparent margin so the spring overshoot can grow beyond 1.0 without
     /// being clipped by the window bounds (the top-right corner showed it).
+    /// It only exists DURING the entrance animation (see tightenToContent).
     static let animationBleed: CGFloat = 40
     let logicalSize: NSSize
+    private(set) var bleedActive = true
 
     init(size: NSSize) {
         logicalSize = size
@@ -32,6 +34,38 @@ final class FloatingPanel: NSPanel {
 
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
+
+    /// On-screen rectangle of the REAL, visible content. Anything outside it
+    /// belongs to the app underneath and must never be swallowed by us.
+    var visibleFrame: NSRect {
+        let b = bleedActive ? FloatingPanel.animationBleed : 0
+        return frame.insetBy(dx: b, dy: b)
+    }
+
+    /// The spring overshoot is over, so the transparent margin is no longer
+    /// needed. Collapse the window to exactly the visible content: this is
+    /// what keeps the rest of the screen clickable while the panel is up.
+    func tightenToContent() {
+        guard bleedActive else { return }
+        bleedActive = false
+        guard isVisible else { return }
+
+        let b = FloatingPanel.animationBleed
+        var f = frame
+        f.origin.x += b
+        f.origin.y += b
+        f.size.width -= b * 2
+        f.size.height -= b * 2
+
+        // Rebase the inner content layer onto the window origin, so the glass
+        // stays at exactly the same screen position after the resize.
+        if let container = contentView {
+            container.frame = NSRect(origin: .zero, size: logicalSize)
+            container.subviews.first?.frame.origin = .zero
+        }
+        setFrame(f, display: true, animate: false)
+        ignoresMouseEvents = false
+    }
 }
 
 /// Lets clicks pass through the transparent bleed margin to the app below.
@@ -98,6 +132,8 @@ final class PanelController {
     private var outsideMonitor: Any?
     private var escapeMonitor: Any?
     private var localEscapeMonitor: Any?
+    private var pointerMonitor: Any?
+    private var localPointerMonitor: Any?
 
     /// Pending "you ignored me" timer for the action bar.
     private var autoDismissWork: DispatchWorkItem?
@@ -134,13 +170,10 @@ final class PanelController {
         let work = DispatchWorkItem { [weak self] in
             guard let self = self, let panel = self.actionPanel else { return }
             // Keep the bar alive while the pointer rests on it - vanishing from
-            // under the cursor feels broken. Only the VISIBLE bar counts: the
-            // window is 80pt larger than the content (animation bleed) and the
-            // cursor usually sits inside that transparent margin.
+            // under the cursor feels broken. Only the VISIBLE bar counts, never
+            // the transient animation margin.
             let cursor = NSEvent.mouseLocation
-            let visible = panel.frame
-                .insetBy(dx: FloatingPanel.animationBleed, dy: FloatingPanel.animationBleed)
-                .insetBy(dx: -8, dy: -8)
+            let visible = panel.visibleFrame.insetBy(dx: -8, dy: -8)
             if visible.contains(cursor) {
                 self.armAutoDismiss(after: 1.0)
                 return
@@ -292,6 +325,21 @@ final class PanelController {
 
     // MARK: Dismiss on outside click or Escape
 
+    /// While the animation margin exists, only accept mouse events when the
+    /// pointer is actually over the visible glass. Everywhere else the panel
+    /// becomes completely click-through, so buttons in the app below keep
+    /// working from the very first frame of the animation.
+    private func updateMousePassThrough() {
+        let point = NSEvent.mouseLocation
+        for case let panel as FloatingPanel in livePanels where panel.bleedActive {
+            let hot = panel.visibleFrame.insetBy(dx: -6, dy: -6).contains(point)
+            let shouldIgnore = !hot
+            if panel.ignoresMouseEvents != shouldIgnore {
+                panel.ignoresMouseEvents = shouldIgnore
+            }
+        }
+    }
+
     private func installDismissMonitors() {
         if outsideMonitor == nil {
             outsideMonitor = NSEvent.addGlobalMonitorForEvents(
@@ -299,11 +347,24 @@ final class PanelController {
             ) { [weak self] _ in
                 guard let self = self else { return }
                 let point = NSEvent.mouseLocation
-                let bleed = FloatingPanel.animationBleed
-                for panel in self.livePanels {
-                    if panel.frame.insetBy(dx: bleed, dy: bleed).contains(point) { return }
+                for case let panel as FloatingPanel in self.livePanels {
+                    if panel.visibleFrame.insetBy(dx: -6, dy: -6).contains(point) { return }
                 }
+                Diagnostics.log("outside click dismissed panels")
                 DispatchQueue.main.async { self.hideAll() }
+            }
+        }
+
+        if pointerMonitor == nil {
+            pointerMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved]) { [weak self] _ in
+                DispatchQueue.main.async { self?.updateMousePassThrough() }
+            }
+        }
+
+        if localPointerMonitor == nil {
+            localPointerMonitor = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved]) { [weak self] event in
+                DispatchQueue.main.async { self?.updateMousePassThrough() }
+                return event
             }
         }
 
@@ -337,6 +398,14 @@ final class PanelController {
             NSEvent.removeMonitor(monitor)
             localEscapeMonitor = nil
         }
+        if let monitor = pointerMonitor {
+            NSEvent.removeMonitor(monitor)
+            pointerMonitor = nil
+        }
+        if let monitor = localPointerMonitor {
+            NSEvent.removeMonitor(monitor)
+            localPointerMonitor = nil
+        }
     }
 
     // MARK: Placement and entrance animation
@@ -360,12 +429,18 @@ final class PanelController {
     /// Liquid-style entrance: a damped spring with a slight overshoot, so the
     /// glass feels like it "plops" into place instead of linearly fading in.
     /// Both the compact action bar and the 16:9 window share this animation.
-    private func animateIn(_ panel: NSPanel, compact: Bool) {
+    private func animateIn(_ panel: FloatingPanel, compact: Bool) {
         // Scale the INNER content view. Its transparent margin absorbs the
         // overshoot, so nothing gets clipped by the window rectangle.
         guard let inner = panel.contentView?.subviews.first else { return }
         inner.wantsLayer = true
         guard let layer = inner.layer else { return }
+
+        // During the overshoot the window is bigger than the glass. Start in
+        // click-through mode; updateMousePassThrough re-enables interaction
+        // as soon as the pointer is over the visible area.
+        panel.ignoresMouseEvents = true
+        updateMousePassThrough()
 
         let level = AppSettings.shared.animationLevel
         let pop = CASpringAnimation(keyPath: "transform.scale")
@@ -384,6 +459,19 @@ final class PanelController {
         fade.duration = min(0.20, pop.settlingDuration * 0.30)
         fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
         layer.add(fade, forKey: "gt.fade")
+
+        // Once the spring settles, shrink the window to precisely the visible
+        // glass. From then on the hit area IS the panel - nothing outside it
+        // can ever intercept a click meant for the app underneath.
+        let settle = pop.settlingDuration
+        DispatchQueue.main.asyncAfter(deadline: .now() + settle + 0.02) { [weak panel] in
+            guard let panel = panel, panel.isVisible else { return }
+            panel.tightenToContent()
+            Diagnostics.log(String(
+                format: "window tightened to %.0fx%.0f",
+                panel.frame.width, panel.frame.height
+            ))
+        }
 
         Diagnostics.log("pop level=\(level) settling=\(String(format: "%.2f", pop.settlingDuration))s compact=\(compact)")
     }
