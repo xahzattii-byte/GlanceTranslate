@@ -88,7 +88,7 @@ final class AppSettings {
     }
 
     /// Idle time before the action bar takes itself off screen.
-    static let autoDismissDelay: TimeInterval = 2.0
+    static let autoDismissDelay: TimeInterval = 1.2
 
     private init() {
         defaults.register(defaults: [

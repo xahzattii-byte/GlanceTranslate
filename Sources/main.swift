@@ -147,7 +147,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, SelectionMonitorDelega
         menu.addItem(compatItem)
 
         autoDismissItem = NSMenuItem(
-            title: "划词后自动消失（2 秒）",
+            title: "划词后自动消失（1.2 秒）",
             action: #selector(toggleAutoDismiss),
             keyEquivalent: ""
         )
