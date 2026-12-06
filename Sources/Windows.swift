@@ -175,7 +175,7 @@ final class PanelController {
             let cursor = NSEvent.mouseLocation
             let visible = panel.visibleFrame.insetBy(dx: -8, dy: -8)
             if visible.contains(cursor) {
-                self.armAutoDismiss(after: 1.0)
+                self.armAutoDismiss(after: AppSettings.autoDismissRecheck)
                 return
             }
             Diagnostics.log("action bar auto-dismissed after \(Int(delay * 1000))ms idle")

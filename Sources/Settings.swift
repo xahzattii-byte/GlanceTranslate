@@ -88,7 +88,11 @@ final class AppSettings {
     }
 
     /// Idle time before the action bar takes itself off screen.
-    static let autoDismissDelay: TimeInterval = 1.2
+    static let autoDismissDelay: TimeInterval = 0.5
+
+    /// How often the hover hold is re-checked. Also the grace period after
+    /// the pointer leaves the bar before it is taken away.
+    static let autoDismissRecheck: TimeInterval = 0.3
 
     private init() {
         defaults.register(defaults: [

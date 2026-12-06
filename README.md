@@ -16,7 +16,7 @@
 
 <div align="center">
   <img src="docs/screenshot-actionbar.png" width="700" alt="划词后弹出的三键工具条">
-  <p><sub>划词后弹出迷你工具条：翻译 / 发音 / 复制。闲置 1.2 秒自动消失，鼠标悬停时不会消失。</sub></p>
+  <p><sub>划词后弹出迷你工具条：翻译 / 发音 / 复制。闲置 0.5 秒自动消失，鼠标悬停时保留，移开后 0.3 秒收走。</sub></p>
 </div>
 
 <div align="center">
