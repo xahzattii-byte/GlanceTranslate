@@ -34,6 +34,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, SelectionMonitorDelega
     private var onlineItem: NSMenuItem!
     private var compatItem: NSMenuItem!
     private var autoDismissItem: NSMenuItem!
+    private var offlineItem: NSMenuItem!
+    private var packItem: NSMenuItem!
+    private var offlinePackState: OfflineTranslator.Availability?
     private var glassItems: [NSMenuItem] = []
     private var cardItems: [NSMenuItem] = []
     private var speedItems: [NSMenuItem] = []
@@ -45,6 +48,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, SelectionMonitorDelega
         Diagnostics.log("launch pid=\(ProcessInfo.processInfo.processIdentifier) bundle=\(Bundle.main.bundlePath) ax=\(monitor.isTrusted) args=\(CommandLine.arguments.dropFirst().joined(separator: " "))")
         buildStatusMenu()
         refreshMenu()
+        refreshOfflinePackState()
 
         // Warm the offline dictionary off the main thread.
         DispatchQueue.global(qos: .userInitiated).async {
@@ -142,6 +146,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, SelectionMonitorDelega
         onlineItem.target = self
         menu.addItem(onlineItem)
 
+        offlineItem = NSMenuItem(title: "离线翻译（系统）", action: #selector(toggleOffline), keyEquivalent: "")
+        offlineItem.target = self
+        menu.addItem(offlineItem)
+
+        packItem = NSMenuItem(title: "离线语言包：检查中…", action: #selector(downloadOfflinePack), keyEquivalent: "")
+        packItem.target = self
+        menu.addItem(packItem)
+
         compatItem = NSMenuItem(title: "兼容模式（自动复制取词）", action: #selector(toggleCompat), keyEquivalent: "")
         compatItem.target = self
         menu.addItem(compatItem)
@@ -232,6 +244,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, SelectionMonitorDelega
         onlineItem.state = settings.onlineEnhance ? .on : .off
         compatItem.state = settings.autoCopyFallback ? .on : .off
         autoDismissItem.state = settings.autoDismiss ? .on : .off
+        offlineItem.state = settings.offlineTranslate ? .on : .off
+        if OfflineLanguagePack.shared.isPreparing {
+            packItem.title = "离线语言包：下载中…（约 465 MB）"
+        } else if let state = offlinePackState {
+            switch state {
+            case .installed:
+                packItem.title = "离线语言包：已安装"
+            case .needsDownload:
+                packItem.title = "离线语言包：点击下载（约 465 MB）"
+            case .unsupported:
+                packItem.title = "离线语言包：当前系统不支持"
+            }
+        } else {
+            packItem.title = "离线语言包：检查中…"
+        }
         for item in glassItems {
             item.state = item.tag == settings.glassLevel ? .on : .off
         }
@@ -279,6 +306,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate, SelectionMonitorDelega
         }
         Diagnostics.log("auto dismiss = \(AppSettings.shared.autoDismiss)")
         refreshMenu()
+    }
+
+    @objc private func toggleOffline() {
+        AppSettings.shared.offlineTranslate.toggle()
+        Diagnostics.log("offline translate = \(AppSettings.shared.offlineTranslate)")
+        refreshMenu()
+    }
+
+    @objc private func downloadOfflinePack() {
+        guard offlinePackState != .installed else {
+            refreshOfflinePackState()
+            return
+        }
+        guard !OfflineLanguagePack.shared.isPreparing else { return }
+        Diagnostics.log("offline pack download started")
+        refreshMenu()
+        OfflineLanguagePack.shared.prepare { [weak self] result in
+            DispatchQueue.main.async {
+                switch result {
+                case .success:
+                    Diagnostics.log("offline pack installed")
+                case .failure(let error):
+                    Diagnostics.log("offline pack prepare failed: \(error)")
+                }
+                self?.refreshOfflinePackState()
+            }
+        }
+    }
+
+    private func refreshOfflinePackState() {
+        Task { @MainActor in
+            let state = await OfflineTranslator.shared.availability()
+            self.offlinePackState = state
+            self.refreshMenu()
+            Diagnostics.log("offline pack state = \(state)")
+        }
     }
 
     @objc private func changeGlass(_ sender: NSMenuItem) {

@@ -13,8 +13,9 @@ Copyright (c) 2026 xahzattii-byte
    抽取脚本：tools/build_local_dict.py
    词库内容：55,000 条常用 / 考试词汇 + 29,757 条词形还原映射
 
-2. 在线服务（用户主动调用时才联网，代码仓库不包含任何密钥）
-   - 有道翻译 / 有道词典开放接口：整句翻译、单词音标与例句
-   - MyMemory：整句翻译备用服务
+2. 服务（用户主动调用时才运行，代码仓库不包含任何密钥）
+   - Apple Translation 框架：系统内置离线整句翻译（本机模型，不联网）
+   - Google 翻译 / 有道翻译 / MyMemory 公开接口：整句翻译在线兜底
+   - 有道词典开放接口：单词音标与例句
    - Free Dictionary API：单词音标备用服务
    - Apple AVSpeechSynthesizer：系统内置离线语音朗读

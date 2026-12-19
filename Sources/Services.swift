@@ -279,11 +279,56 @@ final class OnlineServices {
 
     // MARK: Providers
 
-    /// Ordered fastest-first. Youdao answers in ~150 ms; MyMemory is the slow but
-    /// steady backup; Transmart stays as a last resort for networks where the
-    /// first two are blocked.
+    /// Ordered fastest-first. The on-device translator answers in ~0.1-0.5 s
+    /// without touching the network; Google's web endpoint is the fast online
+    /// path; Youdao and MyMemory are backups; Transmart is a last resort.
     private var providers: [TranslationProvider] {
-        [
+        var list: [TranslationProvider] = []
+
+        // On-device first: once the system language pack is installed this
+        // never touches the network, so a VPN or a rate limit cannot break it.
+        if AppSettings.shared.offlineTranslate {
+            list.append(TranslationProvider(id: "offline") { text, toChinese, done in
+                OfflineTranslator.shared.translate(text, toChinese: toChinese) { result in
+                    switch result {
+                    case .success(let translated):
+                        done(TranslationOutcome(text: translated, provider: "系统离线翻译"), nil)
+                    case .failure:
+                        // Language pack missing or on-device model unavailable:
+                        // hand over to the network providers immediately.
+                        done(nil, .noResult)
+                    }
+                }
+            })
+        }
+
+        list.append(contentsOf: [
+            TranslationProvider(id: "google") { [self] text, toChinese, done in
+                var components = URLComponents(string: "https://clients5.google.com/translate_a/t")
+                components?.queryItems = [
+                    URLQueryItem(name: "client", value: "dict-chrome-ex"),
+                    URLQueryItem(name: "sl", value: "auto"),
+                    URLQueryItem(name: "tl", value: toChinese ? "zh-CN" : "en"),
+                    URLQueryItem(name: "q", value: text)
+                ]
+                guard let url = components?.url else {
+                    done(nil, .unreachable)
+                    return
+                }
+                fetch(url, timeout: 5) { data, status in
+                    if status == 429 {
+                        done(nil, .rateLimited)
+                        return
+                    }
+                    guard let data = data,
+                          let json = (try? JSONSerialization.jsonObject(with: data)) as? [Any],
+                          let translated = Self.parseGoogleChunks(json) else {
+                        done(nil, .unreachable)
+                        return
+                    }
+                    done(TranslationOutcome(text: TextCleanup.clean(translated), provider: "Google 翻译"), nil)
+                }
+            },
             TranslationProvider(id: "youdao") { [self] text, _, done in
                 var components = URLComponents(string: "https://aidemo.youdao.com/trans")
                 components?.queryItems = [
@@ -298,6 +343,12 @@ final class OnlineServices {
                 fetch(url, timeout: 5) { data, _ in
                     guard let data = data,
                           let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+                        done(nil, .unreachable)
+                        return
+                    }
+                    // aidemo answers {"code":401,"msg":"not login"} for proxy /
+                    // foreign exit IPs: bench it instead of retrying every time.
+                    if let authCode = json["code"] as? Int, authCode == 401 {
                         done(nil, .unreachable)
                         return
                     }
@@ -340,6 +391,13 @@ final class OnlineServices {
                         done(nil, .unreachable)
                         return
                     }
+                    // Daily quota exhausted: HTTP 200 whose "translation" is a
+                    // warning string - bench it, never show that to the user.
+                    if translated.contains("MYMEMORY WARNING")
+                        || translated.contains("USED ALL AVAILABLE FREE TRANSLATIONS") {
+                        done(nil, .rateLimited)
+                        return
+                    }
                     // MyMemory echoes the input when it has no match at all.
                     guard translated.compare(text, options: .caseInsensitive) != .orderedSame else {
                         done(nil, .noResult)
@@ -379,7 +437,20 @@ final class OnlineServices {
                     done(TranslationOutcome(text: TextCleanup.clean(translated), provider: "腾讯 Transmart"), nil)
                 }
             }
-        ]
+        ])
+        return list
+    }
+
+    /// Google's client endpoint returns `[["译文","en"]]` for a single chunk,
+    /// or one `[text, lang]` pair per chunk for longer input.
+    private static func parseGoogleChunks(_ json: [Any]) -> String? {
+        let parts: [String] = json.compactMap { item in
+            if let pair = item as? [Any], let text = pair.first as? String { return text }
+            if let text = item as? String { return text }
+            return nil
+        }
+        let joined = parts.joined()
+        return joined.isEmpty ? nil : joined
     }
 
     // MARK: Provider health

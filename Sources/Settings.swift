@@ -85,6 +85,7 @@ final class AppSettings {
         static let cardLevel = "gt.cardLevel"
         static let animationLevel = "gt.animationLevel"
         static let autoDismiss = "gt.autoDismiss"
+        static let offlineTranslate = "gt.offlineTranslate"
     }
 
     /// Idle time before the action bar takes itself off screen.
@@ -103,7 +104,8 @@ final class AppSettings {
             Key.glassLevel: GlassLevel.default,
             Key.cardLevel: CardLevel.default,
             Key.animationLevel: AnimationSpeed.default,
-            Key.autoDismiss: true
+            Key.autoDismiss: true,
+            Key.offlineTranslate: true
         ])
     }
 
@@ -127,6 +129,14 @@ final class AppSettings {
     var onlineEnhance: Bool {
         get { defaults.bool(forKey: Key.onlineEnhance) }
         set { defaults.set(newValue, forKey: Key.onlineEnhance) }
+    }
+
+    /// Prefer the system's on-device translator for sentence translation; the
+    /// network providers only take over when the language pack is missing or
+    /// the on-device model refuses. Fully offline once the pack is installed.
+    var offlineTranslate: Bool {
+        get { defaults.bool(forKey: Key.offlineTranslate) }
+        set { defaults.set(newValue, forKey: Key.offlineTranslate) }
     }
 
     /// When Accessibility cannot expose the selection (Word, XMind, Electron...),
